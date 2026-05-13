@@ -257,14 +257,84 @@ const REGIONS: Region[] = [
 ];
 
 // --- 3D SUBTERRANEAN BACKGROUND ---
+type ThreePositionAttribute = {
+  count: number;
+  getX: (i: number) => number;
+  getY: (i: number) => number;
+  setZ: (i: number, z: number) => void;
+  setXYZ: (i: number, x: number, y: number, z: number) => void;
+  needsUpdate: boolean;
+};
+
+type ThreeGeometry = {
+  attributes: {
+    position: ThreePositionAttribute;
+  };
+  computeVertexNormals: () => void;
+};
+
+type ThreeVector3 = {
+  x: number;
+  y: number;
+  z: number;
+  fromBufferAttribute: (attr: ThreePositionAttribute, index: number) => void;
+};
+
+type ThreeCamera = {
+  aspect: number;
+  updateProjectionMatrix: () => void;
+  position: {
+    set: (x: number, y: number, z: number) => void;
+  };
+  lookAt: (x: number, y: number, z: number) => void;
+};
+
+type ThreeRenderer = {
+  domElement: HTMLCanvasElement;
+  setSize: (w: number, h: number) => void;
+  setPixelRatio: (ratio: number) => void;
+  render: (scene: ThreeScene, camera: ThreeCamera) => void;
+};
+
+type ThreeMesh = {
+  rotation: { x: number; z: number };
+  geometry: { attributes: { position: ThreePositionAttribute } };
+};
+
+type ThreeScene = {
+  fog?: unknown;
+  add: (obj: ThreeMesh) => void;
+};
+
+type ThreeModule = {
+  Scene: new () => ThreeScene;
+  FogExp2: new (color: number, density: number) => unknown;
+  PerspectiveCamera: new (
+    fov: number,
+    aspect: number,
+    near: number,
+    far: number
+  ) => ThreeCamera;
+  WebGLRenderer: new (opts: { alpha: boolean; antialias: boolean }) => ThreeRenderer;
+  PlaneGeometry: new (w: number, h: number, segW: number, segH: number) => ThreeGeometry;
+  Vector3: new () => ThreeVector3;
+  MeshBasicMaterial: new (opts: {
+    color: number;
+    wireframe: boolean;
+    transparent: boolean;
+    opacity: number;
+  }) => unknown;
+  Mesh: new (geometry: ThreeGeometry, material: unknown) => ThreeMesh;
+};
+
 const ThreeJSBackground = () => {
   const mountRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    let scene: any;
-    let camera: any;
-    let renderer: any;
-    let mesh: any;
+    let scene: ThreeScene | undefined;
+    let camera: ThreeCamera | undefined;
+    let renderer: ThreeRenderer | undefined;
+    let mesh: ThreeMesh | undefined;
     let animationId: number | undefined;
 
     const mount = mountRef.current;
@@ -272,11 +342,21 @@ const ThreeJSBackground = () => {
 
     const SCRIPT_ID = "threejs-r128";
 
-    const start = (THREE: any) => {
+    const loadThreeFromWindow = (): ThreeModule | undefined => {
+      const win = window as unknown as { THREE?: ThreeModule };
+      return win.THREE;
+    };
+
+    const start = (THREE: ThreeModule) => {
       scene = new THREE.Scene();
       scene.fog = new THREE.FogExp2(0x020617, 0.002);
 
-      camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+      camera = new THREE.PerspectiveCamera(
+        75,
+        window.innerWidth / window.innerHeight,
+        0.1,
+        1000
+      );
       camera.position.set(0, 15, 60);
       camera.lookAt(0, 0, 0);
 
@@ -313,6 +393,7 @@ const ThreeJSBackground = () => {
 
       const animate = () => {
         animationId = requestAnimationFrame(animate);
+        if (!mesh || !renderer || !scene || !camera) return;
         mesh.rotation.z += 0.0005;
 
         const positions = mesh.geometry.attributes.position;
@@ -326,7 +407,7 @@ const ThreeJSBackground = () => {
             Math.sin(x * 0.1 - time * 0.5) * 2;
           positions.setZ(i, z);
         }
-        mesh.geometry.attributes.position.needsUpdate = true;
+        positions.needsUpdate = true;
         renderer.render(scene, camera);
       };
 
@@ -335,15 +416,26 @@ const ThreeJSBackground = () => {
 
     // Load three.js once, then start.
     const existing = document.getElementById(SCRIPT_ID) as HTMLScriptElement | null;
-    if (existing && (window as any).THREE) {
-      start((window as any).THREE);
+    const three = loadThreeFromWindow();
+    if (existing && three) {
+      start(three);
     } else if (existing) {
-      existing.addEventListener("load", () => start((window as any).THREE), { once: true });
+      existing.addEventListener(
+        "load",
+        () => {
+          const loaded = loadThreeFromWindow();
+          if (loaded) start(loaded);
+        },
+        { once: true }
+      );
     } else {
       const script = document.createElement("script");
       script.id = SCRIPT_ID;
       script.src = "https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js";
-      script.onload = () => start((window as any).THREE);
+      script.onload = () => {
+        const loaded = loadThreeFromWindow();
+        if (loaded) start(loaded);
+      };
       document.body.appendChild(script);
     }
 
